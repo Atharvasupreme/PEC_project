@@ -1,0 +1,1260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EV Fleet Battery Sharing — NH48 Mumbai–Pune</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;400;500;600;700&family=Exo+2:wght@200;400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<style>
+/* ═══════════════════════════ TOKENS ═══════════════════════════ */
+:root{
+  --bg0:#040608;--bg1:#070a0f;--bg2:#0b0e15;--bg3:#10141e;--bg4:#161d2a;
+  --border:#1a2535;--border2:#223040;
+  --c1:#00e5ff;--c2:#00ff9d;--c3:#ff6b35;--c4:#ffd600;--c5:#ff3355;
+  --c1d:rgba(0,229,255,.12);--c2d:rgba(0,255,157,.12);--c4d:rgba(255,214,0,.12);--c5d:rgba(255,51,85,.12);
+  --txt0:#dde8f5;--txt1:#7a90a8;--txt2:#3a4d60;
+  --mono:'Share Tech Mono',monospace;
+  --disp:'Exo 2',sans-serif;
+  --head:'Rajdhani',sans-serif;
+  --r:6px;
+  --ev-alpha:#22e87a;
+  --ev-beta:#22a8ff;
+  --ev-gamma:#ff8c1a;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg0);color:var(--txt0);font-family:var(--head);display:flex;flex-direction:column}
+
+/* ─── SCANLINE EFFECT ─── */
+body::after{
+  content:'';pointer-events:none;position:fixed;inset:0;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.08) 0px,rgba(0,0,0,.08) 1px,transparent 1px,transparent 3px);
+  z-index:9999;
+}
+
+/* ═══ HEADER ═══ */
+#hdr{
+  height:50px;min-height:50px;
+  background:linear-gradient(90deg,#03080f,#081018,#03080f);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 18px;position:relative;z-index:1000;
+  box-shadow:0 2px 20px rgba(0,0,0,.5);
+}
+#hdr::after{
+  content:'';position:absolute;bottom:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,var(--c1),var(--c2),transparent);
+}
+.hdr-l{display:flex;align-items:center;gap:12px}
+.hdr-logo{
+  width:34px;height:34px;border-radius:8px;
+  background:linear-gradient(135deg,var(--c1),var(--c2));
+  display:flex;align-items:center;justify-content:center;
+  font:900 15px var(--mono);color:#000;
+  box-shadow:0 0 16px rgba(0,229,255,.45);
+  letter-spacing:-1px;
+}
+.hdr-title{font:700 17px/1 var(--head);letter-spacing:3px;text-transform:uppercase;color:var(--txt0)}
+.hdr-title em{color:var(--c1);font-style:normal}
+.hdr-sub{font:10px var(--mono);color:var(--txt2);letter-spacing:1.5px;margin-top:2px}
+.hdr-r{display:flex;align-items:center;gap:18px}
+.live-pip{display:flex;align-items:center;gap:5px;font:11px var(--mono);color:var(--c2);letter-spacing:1px}
+.pip-dot{width:6px;height:6px;border-radius:50%;background:var(--c2);box-shadow:0 0 8px var(--c2);animation:blink 1.3s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.6)}}
+#hdr-clock{font:14px var(--mono);color:var(--txt1);letter-spacing:3px}
+.hdr-state-badge{
+  font:11px var(--mono);letter-spacing:1px;padding:3px 10px;border-radius:3px;
+  border:1px solid;text-transform:uppercase;transition:all .4s;
+}
+
+/* ═══ LAYOUT ═══ */
+#main{flex:1;display:grid;grid-template-columns:1fr 345px;overflow:hidden}
+
+/* ─── MAP ─── */
+#map-wrap{position:relative;overflow:hidden;background:#030608}
+#map{width:100%;height:100%;filter:brightness(.7) saturate(.55) contrast(1.1)}
+#map-dim{position:absolute;inset:0;pointer-events:none;z-index:400;
+  background:radial-gradient(ellipse at center,transparent 40%,rgba(3,6,8,.45))}
+#xfer-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:500}
+#toast{
+  position:absolute;bottom:20px;left:50%;transform:translateX(-50%) translateY(60px);
+  background:rgba(7,10,15,.96);border:1px solid var(--c1);border-radius:var(--r);
+  padding:9px 20px;font:12px var(--mono);color:var(--c1);letter-spacing:.8px;
+  z-index:700;transition:transform .32s cubic-bezier(.22,1,.36,1),opacity .32s;opacity:0;
+  white-space:nowrap;box-shadow:0 0 22px rgba(0,229,255,.2);
+}
+#toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+.map-corner{position:absolute;font:10px var(--mono);color:var(--txt2);letter-spacing:1px;pointer-events:none;z-index:600}
+#mc-tl{top:10px;left:10px}
+#mc-tr{top:10px;right:10px;text-align:right}
+#mc-bl{bottom:10px;left:10px}
+
+/* ─── CTRL PANEL ─── */
+#ctrl{
+  background:var(--bg1);border-left:1px solid var(--border);
+  display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;
+}
+#ctrl::-webkit-scrollbar{width:3px}
+#ctrl::-webkit-scrollbar-thumb{background:var(--border2)}
+
+.cs{border-bottom:1px solid var(--border);padding:13px 15px}
+.cs:last-child{border-bottom:none}
+.cs-lbl{
+  font:9px var(--mono);color:var(--txt2);letter-spacing:2.5px;text-transform:uppercase;
+  margin-bottom:10px;display:flex;align-items:center;gap:7px;
+}
+.cs-lbl::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,var(--border),transparent)}
+
+/* Status */
+#status-box{
+  background:var(--bg3);border:1px solid var(--border2);border-radius:var(--r);
+  padding:9px 13px;font:11px var(--mono);color:var(--c2);letter-spacing:.5px;
+  min-height:40px;display:flex;align-items:center;gap:8px;
+  transition:color .3s,border-color .3s,box-shadow .3s;line-height:1.45;
+}
+.si{font-size:15px;flex-shrink:0}
+
+/* EV Cards */
+.evc{
+  background:var(--bg3);border:1px solid var(--border);border-radius:8px;
+  padding:11px 13px;margin-bottom:8px;position:relative;overflow:hidden;
+  transition:border-color .3s,box-shadow .3s;cursor:pointer;
+}
+.evc::before{
+  content:'';position:absolute;left:0;top:0;bottom:0;width:3px;
+  border-radius:8px 0 0 8px;transition:background .3s;
+}
+.evc.alpha::before{background:var(--ev-alpha)}
+.evc.beta::before{background:var(--ev-beta)}
+.evc.gamma::before{background:var(--ev-gamma)}
+.evc.donor{border-color:rgba(255,214,0,.5);box-shadow:0 0 18px rgba(255,214,0,.12)}
+.evc.receiver{border-color:rgba(0,255,157,.5);box-shadow:0 0 18px rgba(0,255,157,.12)}
+.evc.stopped{border-color:rgba(255,107,53,.4)}
+.evc:hover{border-color:var(--border2)}
+.evc-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
+.evc-name{font:700 13px/1 var(--head);letter-spacing:2px;text-transform:uppercase}
+.alpha .evc-name{color:var(--ev-alpha)}
+.beta  .evc-name{color:var(--ev-beta)}
+.gamma .evc-name{color:var(--ev-gamma)}
+.evc-pct{font:700 20px/1 var(--mono);transition:color .35s}
+.evc-tag{font:9px var(--mono);letter-spacing:1.5px;color:var(--txt2);text-transform:uppercase;margin-bottom:5px}
+.evc-tag.td{color:var(--c4)}
+.evc-tag.tr{color:var(--c2)}
+.evc-tag.tw{color:var(--c3)}
+.evc-tag.tc{color:var(--c5)}
+.bat-track{width:100%;height:7px;background:rgba(0,0,0,.5);border-radius:4px;overflow:hidden;margin-bottom:5px;border:1px solid var(--border)}
+.bat-fill{height:100%;border-radius:4px;transition:width .38s ease,background .38s ease;position:relative}
+.bat-fill::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 55%,rgba(255,255,255,.22));border-radius:4px}
+.bat-fill.pulse{animation:bpulse .65s ease-in-out infinite alternate}
+@keyframes bpulse{from{filter:brightness(1)}to{filter:brightness(1.7)}}
+.evc-meta{display:flex;justify-content:space-between;font:9px var(--mono);color:var(--txt2)}
+.evc-meta span{color:var(--txt1)}
+
+/* Dist rows */
+.dr{display:flex;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(26,37,53,.5);font:11px var(--mono)}
+.dr:last-child{border-bottom:none}
+.dr-lbl{color:var(--txt1)}
+.dr-val{font-weight:700;transition:color .3s}
+.dr-ok{color:var(--c2)}
+.dr-edge{color:var(--c4)}
+.dr-far{color:var(--txt2)}
+.dr-stop{color:var(--c5)}
+
+/* Range badge */
+#range-badge{
+  margin-top:8px;background:var(--bg0);border:1px solid var(--border);border-radius:var(--r);
+  padding:6px 10px;display:flex;align-items:center;justify-content:space-between;
+  font:9px var(--mono);color:var(--txt2);
+}
+#range-badge span{color:var(--c1);font-size:12px;font-weight:700}
+
+/* Buttons */
+.btn-req{
+  width:100%;padding:12px;
+  background:linear-gradient(135deg,#0b1f3d,#122844);
+  border:1px solid rgba(0,190,255,.35);border-radius:8px;
+  color:var(--c1);font:700 14px var(--head);letter-spacing:2px;text-transform:uppercase;
+  cursor:pointer;transition:all .2s;display:flex;align-items:center;justify-content:center;gap:7px;
+  position:relative;overflow:hidden;margin-bottom:8px;
+}
+.btn-req::before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(0,229,255,.08),transparent);opacity:0;transition:opacity .2s}
+.btn-req:hover{border-color:var(--c1);box-shadow:0 0 22px rgba(0,229,255,.18)}
+.btn-req:hover::before{opacity:1}
+.btn-req:active{transform:scale(.98)}
+.btn-req:disabled{opacity:.35;cursor:not-allowed;transform:none}
+.btn-em{
+  width:100%;padding:10px;background:linear-gradient(135deg,#3d0b0b,#440f0f);
+  border:1px solid rgba(255,51,85,.35);border-radius:8px;
+  color:var(--c5);font:700 12px var(--head);letter-spacing:1.5px;text-transform:uppercase;
+  cursor:pointer;transition:all .2s;display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:8px;
+}
+.btn-em:hover{border-color:var(--c5);box-shadow:0 0 18px rgba(255,51,85,.2)}
+
+/* Toggle */
+.tog-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.tog-lbl{font:600 13px var(--head);letter-spacing:1px;color:var(--txt0)}
+.tog{position:relative;width:50px;height:24px;cursor:pointer}
+.tog input{display:none}
+.tog-tr{position:absolute;inset:0;background:var(--bg0);border:1px solid var(--border);border-radius:12px;transition:all .25s}
+.tog-th{position:absolute;top:3px;left:3px;width:16px;height:16px;background:var(--txt2);border-radius:50%;transition:all .25s;box-shadow:0 2px 4px rgba(0,0,0,.4)}
+input:checked~.tog-tr{background:rgba(0,255,157,.12);border-color:var(--c2);box-shadow:0 0 10px rgba(0,255,157,.18)}
+input:checked~.tog-th{left:27px;background:var(--c2);box-shadow:0 0 8px var(--c2)}
+
+/* Slider */
+.sl-row{margin-top:6px}
+.sl-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:5px}
+.sl-ttl{font:600 12px var(--head);color:var(--txt1)}
+.sl-val{font:12px var(--mono);color:var(--c1);background:var(--bg0);padding:2px 8px;border-radius:3px;border:1px solid var(--border)}
+input[type=range]{-webkit-appearance:none;width:100%;height:3px;background:var(--bg0);border-radius:2px;outline:none;cursor:pointer;border:1px solid var(--border)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--c1);box-shadow:0 0 8px var(--c1);cursor:pointer}
+
+/* Stats */
+.sg{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.sc{background:var(--bg0);border:1px solid var(--border);border-radius:var(--r);padding:9px 11px}
+.sc-l{font:8px var(--mono);color:var(--txt2);letter-spacing:1.5px;margin-bottom:3px}
+.sc-v{font:700 15px var(--mono);color:var(--c1);transition:color .3s}
+.sc-v.g{color:var(--c2)}.sc-v.y{color:var(--c4)}.sc-v.r{color:var(--c5)}
+
+/* Transfer countdown */
+#xfer-progress{
+  background:var(--bg3);border:1px solid rgba(0,229,255,.2);border-radius:var(--r);
+  padding:10px 13px;margin-top:8px;display:none;
+}
+#xfer-progress.active{display:block}
+.xp-title{font:9px var(--mono);color:var(--txt2);letter-spacing:2px;margin-bottom:6px}
+.xp-bar-tr{height:5px;background:var(--bg0);border-radius:3px;overflow:hidden;margin-bottom:5px}
+.xp-bar-fill{height:100%;background:linear-gradient(90deg,var(--c4),var(--c1));border-radius:3px;transition:width .4s linear}
+.xp-info{display:flex;justify-content:space-between;font:9px var(--mono);color:var(--txt2)}
+.xp-info span{color:var(--txt1)}
+
+/* Legend */
+.leg{display:flex;gap:12px;flex-wrap:wrap}
+.li{display:flex;align-items:center;gap:4px;font:9px var(--mono);color:var(--txt1)}
+.ld{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+
+/* Leaflet overrides */
+.leaflet-container{background:#030507}
+.leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.85) saturate(.45)}
+.leaflet-control-attribution{display:none}
+.leaflet-control-zoom a{background:var(--bg3)!important;color:var(--txt1)!important;border-color:var(--border)!important;font-family:var(--mono)!important}
+.leaflet-tooltip{background:rgba(7,10,15,.92)!important;border:1px solid var(--border2)!important;color:var(--txt0)!important;font:11px var(--mono)!important;box-shadow:none!important;padding:4px 9px!important;border-radius:4px!important}
+.leaflet-tooltip::before{display:none!important}
+
+/* EV marker */
+.evm{position:relative;display:flex;align-items:center;justify-content:center}
+.evm-ring{position:absolute;border-radius:50%;border:1.5px solid currentColor;animation:ring 1.9s ease-out infinite;opacity:0}
+@keyframes ring{0%{width:20px;height:20px;opacity:.8}100%{width:52px;height:52px;opacity:0}}
+.evm-dot{width:20px;height:20px;border-radius:50%;border:2.5px solid rgba(255,255,255,.9);display:flex;align-items:center;justify-content:center;font:900 7px var(--mono);color:#fff;position:absolute;top:14px;left:14px;z-index:2}
+.evm-stopped{animation:stopped-flash .5s ease-in-out infinite alternate}
+@keyframes stopped-flash{from{box-shadow:0 0 8px currentColor}to{box-shadow:0 0 22px currentColor,0 0 40px currentColor}}
+
+/* ══════════════════ MODALS ══════════════════ */
+.modal-backdrop{
+  position:fixed;inset:0;z-index:9000;
+  background:rgba(2,4,8,.88);backdrop-filter:blur(4px);
+  display:flex;align-items:center;justify-content:center;
+  opacity:0;pointer-events:none;transition:opacity .3s;
+}
+.modal-backdrop.open{opacity:1;pointer-events:all}
+.modal{
+  background:var(--bg2);border:1px solid var(--border2);border-radius:10px;
+  padding:28px 26px;width:380px;max-width:95vw;position:relative;
+  box-shadow:0 8px 60px rgba(0,0,0,.8),0 0 0 1px rgba(255,255,255,.03);
+  transform:translateY(30px) scale(.96);transition:transform .3s cubic-bezier(.22,1,.36,1);
+}
+.modal-backdrop.open .modal{transform:translateY(0) scale(1)}
+.modal::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;border-radius:10px 10px 0 0;
+}
+.modal.auth::before{background:linear-gradient(90deg,var(--c1),var(--c2))}
+.modal.donor::before{background:linear-gradient(90deg,var(--c4),var(--c3))}
+.modal.alert-m::before{background:linear-gradient(90deg,var(--c5),#ff8800)}
+.modal.info-m::before{background:linear-gradient(90deg,var(--c2),var(--c1))}
+.modal-icon{text-align:center;font-size:36px;margin-bottom:12px;animation:icon-bounce .6s ease-out}
+@keyframes icon-bounce{0%{transform:scale(0)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
+.modal-title{font:700 18px var(--head);letter-spacing:2px;text-transform:uppercase;text-align:center;margin-bottom:4px;color:var(--txt0)}
+.modal-sub{font:10px var(--mono);color:var(--txt2);letter-spacing:1.5px;text-align:center;margin-bottom:18px}
+.modal-body{margin-bottom:20px}
+.modal-info-row{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:8px 0;border-bottom:1px solid var(--border);font:11px var(--mono);
+}
+.modal-info-row:last-child{border-bottom:none}
+.mir-l{color:var(--txt2);letter-spacing:1px}
+.mir-v{color:var(--txt0);font-weight:700}
+.modal-divider{height:1px;background:var(--border);margin:14px 0}
+.pw-group{position:relative;margin-bottom:8px}
+.pw-label{font:9px var(--mono);color:var(--txt2);letter-spacing:2px;margin-bottom:5px;text-transform:uppercase}
+.pw-input{
+  width:100%;background:var(--bg0);border:1px solid var(--border2);border-radius:var(--r);
+  padding:10px 40px 10px 13px;font:14px var(--mono);color:var(--c1);letter-spacing:3px;
+  outline:none;transition:border-color .2s,box-shadow .2s;
+}
+.pw-input:focus{border-color:var(--c1);box-shadow:0 0 14px rgba(0,229,255,.15)}
+.pw-input.error{border-color:var(--c5);color:var(--c5)}
+.pw-input.ok{border-color:var(--c2);color:var(--c2)}
+.pw-eye{
+  position:absolute;right:10px;top:50%;transform:translateY(-50%);
+  cursor:pointer;font-size:14px;background:none;border:none;color:var(--txt2);
+  padding:4px;
+}
+.pw-hint{font:9px var(--mono);color:var(--txt2);text-align:right;margin-top:3px;letter-spacing:.5px}
+.pw-hint em{color:var(--c1);font-style:normal}
+.pw-err{font:10px var(--mono);color:var(--c5);letter-spacing:.5px;margin-top:4px;display:none}
+.pw-err.show{display:block}
+.modal-btns{display:flex;gap:10px}
+.mb{flex:1;padding:11px;border-radius:var(--r);font:700 13px var(--head);letter-spacing:1.5px;text-transform:uppercase;cursor:pointer;transition:all .2s;border:1px solid;display:flex;align-items:center;justify-content:center;gap:6px}
+.mb-primary{background:linear-gradient(135deg,rgba(0,229,255,.12),rgba(0,255,157,.08));border-color:rgba(0,229,255,.45);color:var(--c1)}
+.mb-primary:hover{border-color:var(--c1);box-shadow:0 0 20px rgba(0,229,255,.2)}
+.mb-danger{background:linear-gradient(135deg,rgba(255,51,85,.1),rgba(255,100,0,.06));border-color:rgba(255,51,85,.35);color:var(--c5)}
+.mb-danger:hover{border-color:var(--c5);box-shadow:0 0 16px rgba(255,51,85,.18)}
+.mb-success{background:linear-gradient(135deg,rgba(0,255,157,.12),rgba(0,229,255,.08));border-color:rgba(0,255,157,.4);color:var(--c2)}
+.mb-success:hover{border-color:var(--c2);box-shadow:0 0 18px rgba(0,255,157,.2)}
+.mb-warn{background:linear-gradient(135deg,rgba(255,214,0,.1),rgba(255,107,53,.08));border-color:rgba(255,214,0,.35);color:var(--c4)}
+.mb-warn:hover{border-color:var(--c4);box-shadow:0 0 16px rgba(255,214,0,.18)}
+.mb:disabled{opacity:.4;cursor:not-allowed}
+
+/* Scanning animation in modal */
+.scan-line{
+  height:3px;background:linear-gradient(90deg,transparent,var(--c1),transparent);
+  border-radius:2px;position:relative;overflow:hidden;margin:12px 0;
+}
+.scan-line::after{
+  content:'';position:absolute;top:0;left:-100%;width:60%;height:100%;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.8),transparent);
+  animation:scan 1.4s linear infinite;
+}
+@keyframes scan{to{left:200%}}
+
+/* Rendezvous indicator */
+.rnv-box{
+  background:rgba(255,214,0,.06);border:1px solid rgba(255,214,0,.2);
+  border-radius:var(--r);padding:8px 11px;margin-top:8px;display:none;
+}
+.rnv-box.active{display:block}
+.rnv-title{font:9px var(--mono);color:var(--c4);letter-spacing:2px;margin-bottom:5px}
+.rnv-row{display:flex;justify-content:space-between;font:10px var(--mono);color:var(--txt2);margin-bottom:3px}
+.rnv-row span{color:var(--txt1)}
+
+/* Beam animation */
+.xfer-beam{stroke-dasharray:9 5;stroke-dashoffset:0;animation:dash 0.45s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-14}}
+
+/* Range circle on map */
+.range-circle-label{
+  background:none;border:none;
+  font:10px var(--mono);color:var(--c1);
+  letter-spacing:1px;
+  white-space:nowrap;
+}
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════ HEADER ═══════════════════ -->
+<div id="hdr">
+  <div class="hdr-l">
+    <div class="hdr-logo">⚡EV</div>
+    <div>
+      <div class="hdr-title">Fleet <em>Battery</em> Sharing System</div>
+      <div class="hdr-sub">NH48 · MUMBAI–PUNE EXPRESSWAY · LIVE OPERATIONS CENTER v3.0</div>
+    </div>
+  </div>
+  <div class="hdr-r">
+    <div class="hdr-state-badge" id="hdr-badge" style="color:var(--c2);border-color:rgba(0,255,157,.3);background:rgba(0,255,157,.06)">● SYSTEM ONLINE</div>
+    <div class="live-pip"><div class="pip-dot"></div>LIVE</div>
+    <div id="hdr-clock">00:00:00</div>
+  </div>
+</div>
+
+<!-- ═══════════════════ MAIN ═══════════════════ -->
+<div id="main">
+
+  <!-- MAP -->
+  <div id="map-wrap">
+    <div id="map"></div>
+    <div id="map-dim"></div>
+    <svg id="xfer-svg" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <filter id="glow">
+          <feGaussianBlur stdDeviation="3.5" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <marker id="arr-y" markerWidth="6" markerHeight="5" refX="5" refY="2.5" orient="auto">
+          <polygon points="0 0,6 2.5,0 5" fill="#ffd600"/>
+        </marker>
+        <marker id="arr-c" markerWidth="6" markerHeight="5" refX="5" refY="2.5" orient="auto">
+          <polygon points="0 0,6 2.5,0 5" fill="#00e5ff"/>
+        </marker>
+      </defs>
+      <line id="beam-line" x1="0" y1="0" x2="0" y2="0"
+            stroke="#ffd600" stroke-width="2.5" stroke-dasharray="9 5"
+            marker-end="url(#arr-y)" class="xfer-beam"
+            filter="url(#glow)" style="display:none"/>
+      <line id="beam-line2" x1="0" y1="0" x2="0" y2="0"
+            stroke="rgba(255,214,0,.15)" stroke-width="8"
+            filter="url(#glow)" style="display:none"/>
+    </svg>
+    <div id="toast"></div>
+    <div class="map-corner" id="mc-tl">NH48 · MUMBAI–PUNE EXPRESSWAY</div>
+    <div class="map-corner" id="mc-tr" id="mc-tr">🛰 RANGE: <span id="range-label">6.0 km</span></div>
+    <div class="map-corner" id="mc-bl">© OpenStreetMap Contributors</div>
+  </div>
+
+  <!-- CTRL PANEL -->
+  <div id="ctrl">
+
+    <!-- STATUS -->
+    <div class="cs">
+      <div class="cs-lbl">System Status</div>
+      <div id="status-box">
+        <span class="si">📡</span>
+        <span id="status-txt">System online — monitoring NH48 fleet...</span>
+      </div>
+      <div id="xfer-progress">
+        <div class="xp-title">ENERGY TRANSFER IN PROGRESS</div>
+        <div class="xp-bar-tr"><div class="xp-bar-fill" id="xp-fill" style="width:0%"></div></div>
+        <div class="xp-info">
+          <span>Transferred: <span id="xp-amt">0.0%</span></span>
+          <span>ETA: <span id="xp-eta">—</span></span>
+        </div>
+      </div>
+      <div class="rnv-box" id="rnv-box">
+        <div class="rnv-title">RENDEZVOUS IN PROGRESS</div>
+        <div class="rnv-row">Donor ETA: <span id="rnv-deta">—</span></div>
+        <div class="rnv-row">Receiver ETA: <span id="rnv-reta">—</span></div>
+        <div class="rnv-row">Meeting point: <span id="rnv-pt">idx —</span></div>
+      </div>
+    </div>
+
+    <!-- BATTERY CARDS -->
+    <div class="cs">
+      <div class="cs-lbl">Fleet Battery Levels</div>
+      <div id="ev-cards"></div>
+    </div>
+
+    <!-- DISTANCES & RANGE -->
+    <div class="cs">
+      <div class="cs-lbl">Inter-EV Distances</div>
+      <div id="dist-rows">
+        <div class="dr"><span class="dr-lbl">Alpha ↔ Beta</span><span class="dr-val" id="d-ab">—</span></div>
+        <div class="dr"><span class="dr-lbl">Beta  ↔ Gamma</span><span class="dr-val" id="d-bg">—</span></div>
+        <div class="dr"><span class="dr-lbl">Alpha ↔ Gamma</span><span class="dr-val" id="d-ag">—</span></div>
+      </div>
+      <div id="range-badge">
+        <span>📡 COMM RANGE</span>
+        <span id="range-km">6.0 km</span>
+      </div>
+      <div class="sl-row" style="margin-top:8px">
+        <div class="sl-top">
+          <span class="sl-ttl">Adjust Range</span>
+          <span class="sl-val" id="range-sl-val">6.0 km</span>
+        </div>
+        <input type="range" id="range-slider" min="2" max="15" step="0.5" value="6">
+      </div>
+    </div>
+
+    <!-- CONTROLS -->
+    <div class="cs">
+      <div class="cs-lbl">Operator Controls</div>
+      <div class="tog-row">
+        <span class="tog-lbl">Allow Sharing</span>
+        <label class="tog"><input type="checkbox" id="tog-share" checked><div class="tog-tr"></div><div class="tog-th"></div></label>
+      </div>
+      <button class="btn-req" id="btn-req">⚡ Request Battery Transfer</button>
+      <button class="btn-em" id="btn-emergency" style="display:none">🚨 Emergency Transfer Override</button>
+      <div class="sl-row">
+        <div class="sl-top">
+          <span class="sl-ttl">Simulation Speed</span>
+          <span class="sl-val" id="spd-val">1.0×</span>
+        </div>
+        <input type="range" id="spd-sl" min="0.2" max="5" step="0.1" value="1">
+      </div>
+    </div>
+
+    <!-- STATS -->
+    <div class="cs">
+      <div class="cs-lbl">Session Statistics</div>
+      <div class="sg">
+        <div class="sc"><div class="sc-l">TRANSFERS</div><div class="sc-v g" id="s-xfr">0</div></div>
+        <div class="sc"><div class="sc-l">ELAPSED</div><div class="sc-v" id="s-ela">00:00</div></div>
+        <div class="sc"><div class="sc-l">ENERGY SHARED</div><div class="sc-v y" id="s-ene">0.0%</div></div>
+        <div class="sc"><div class="sc-l">FLEET AVG BAT</div><div class="sc-v" id="s-avg">—</div></div>
+        <div class="sc"><div class="sc-l">DENIED</div><div class="sc-v r" id="s-den">0</div></div>
+        <div class="sc"><div class="sc-l">OUT OF RANGE</div><div class="sc-v y" id="s-oor">0</div></div>
+      </div>
+    </div>
+
+    <!-- LEGEND -->
+    <div class="cs">
+      <div class="cs-lbl">Map Legend</div>
+      <div class="leg">
+        <div class="li"><div class="ld" style="background:#22e87a"></div>&gt;60% OK</div>
+        <div class="li"><div class="ld" style="background:#f0c030"></div>25–60%</div>
+        <div class="li"><div class="ld" style="background:#ff3a3a"></div>&lt;25% LOW</div>
+      </div>
+      <div class="leg" style="margin-top:7px">
+        <div class="li"><div class="ld" style="background:#ffd600;box-shadow:0 0 5px #ffd600"></div>Transfer Beam</div>
+        <div class="li"><div class="ld" style="background:rgba(0,229,255,.3);border:1px solid #00e5ff;border-radius:0"></div>Comm Range</div>
+        <div class="li"><div class="ld" style="background:#c8a000;transform:rotate(45deg);border-radius:1px"></div>Toll Plaza</div>
+      </div>
+      <div style="margin-top:9px;font:9px var(--mono);color:var(--txt2);letter-spacing:.5px;line-height:1.6">
+        💡 Click any EV marker for details<br>
+        🔐 Password required for transfers: <em style="color:var(--c1)">EVSHARE</em>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ MODALS ═══════════════════ -->
+
+<!-- AUTH MODAL -->
+<div class="modal-backdrop" id="m-auth">
+  <div class="modal auth">
+    <div class="modal-icon">🔐</div>
+    <div class="modal-title">Fleet Authorization</div>
+    <div class="modal-sub">BATTERY TRANSFER REQUEST · REQUIRES OPERATOR CREDENTIALS</div>
+    <div class="modal-body">
+      <div class="modal-info-row"><span class="mir-l">REQUESTING EV</span><span class="mir-v" id="ma-req-ev">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">CURRENT BATTERY</span><span class="mir-v" id="ma-req-bat">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">COMM RANGE</span><span class="mir-v" id="ma-range">—</span></div>
+      <div class="modal-divider"></div>
+      <div class="pw-group">
+        <div class="pw-label">Fleet Operator Password</div>
+        <input class="pw-input" id="ma-pw" type="password" placeholder="Enter password..." autocomplete="off" maxlength="12">
+        <button class="pw-eye" id="ma-eye" onclick="togglePw('ma-pw','ma-eye')">👁</button>
+      </div>
+      <div class="pw-hint">Demo credentials: <em>EVSHARE</em></div>
+      <div class="pw-err" id="ma-err">⚠ Incorrect password. Access denied.</div>
+    </div>
+    <div class="modal-btns">
+      <button class="mb mb-danger" onclick="closeModal('m-auth','deny')">✕ Cancel</button>
+      <button class="mb mb-primary" onclick="authSubmit()">🔓 Authorize</button>
+    </div>
+  </div>
+</div>
+
+<!-- DONOR CONFIRM MODAL -->
+<div class="modal-backdrop" id="m-donor">
+  <div class="modal donor">
+    <div class="modal-icon">⚡</div>
+    <div class="modal-title">Transfer Request</div>
+    <div class="modal-sub">INCOMING BATTERY SHARING REQUEST DETECTED</div>
+    <div class="modal-body">
+      <div class="scan-line"></div>
+      <div class="modal-info-row"><span class="mir-l">DONOR EV</span><span class="mir-v" id="md-donor">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">DONOR BATTERY</span><span class="mir-v" id="md-d-bat">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">RECEIVER EV</span><span class="mir-v" id="md-receiver">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">RECEIVER BATTERY</span><span class="mir-v" id="md-r-bat">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">DISTANCE</span><span class="mir-v" id="md-dist">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">EST. TRANSFER AMT</span><span class="mir-v" id="md-amt">~15%</span></div>
+      <div class="modal-info-row"><span class="mir-l">RENDEZVOUS POINT</span><span class="mir-v" id="md-rnv">—</span></div>
+      <div class="modal-divider"></div>
+      <div style="font:10px var(--mono);color:var(--txt2);letter-spacing:.5px;line-height:1.6">
+        Both vehicles will stop at a common rendezvous point on NH48 for the transfer. Accept?
+      </div>
+    </div>
+    <div class="modal-btns">
+      <button class="mb mb-danger" onclick="donorDecline()">✕ Decline</button>
+      <button class="mb mb-success" onclick="donorAccept()">✅ Accept Transfer</button>
+    </div>
+  </div>
+</div>
+
+<!-- ALERT MODAL -->
+<div class="modal-backdrop" id="m-alert">
+  <div class="modal alert-m">
+    <div class="modal-icon" id="mal-icon">⚠</div>
+    <div class="modal-title" id="mal-title">Alert</div>
+    <div class="modal-sub" id="mal-sub">SYSTEM NOTIFICATION</div>
+    <div class="modal-body">
+      <div style="font:12px var(--mono);color:var(--txt1);letter-spacing:.5px;line-height:1.7;text-align:center" id="mal-msg"></div>
+    </div>
+    <div class="modal-btns">
+      <button class="mb mb-primary" onclick="closeModal('m-alert')">✓ Acknowledged</button>
+    </div>
+  </div>
+</div>
+
+<!-- EV INFO MODAL -->
+<div class="modal-backdrop" id="m-info">
+  <div class="modal info-m">
+    <div class="modal-icon" id="mi-icon">🚗</div>
+    <div class="modal-title" id="mi-title">EV Information</div>
+    <div class="modal-sub">VEHICLE TELEMETRY DATA</div>
+    <div class="modal-body">
+      <div class="modal-info-row"><span class="mir-l">VEHICLE ID</span><span class="mir-v" id="mi-id">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">BATTERY LEVEL</span><span class="mir-v" id="mi-bat">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">STATUS</span><span class="mir-v" id="mi-stat">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">SPEED</span><span class="mir-v" id="mi-spd">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">DIRECTION</span><span class="mir-v" id="mi-dir">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">COORDINATES</span><span class="mir-v" id="mi-coord">—</span></div>
+      <div class="modal-info-row"><span class="mir-l">ROAD POSITION</span><span class="mir-v" id="mi-pos">—</span></div>
+      <div class="modal-divider"></div>
+      <div style="font:9px var(--mono);color:var(--txt2);letter-spacing:.5px">
+        NH48 segment — Catmull-Rom interpolated path
+      </div>
+    </div>
+    <div class="modal-btns">
+      <button class="mb mb-danger" onclick="closeModal('m-info')" id="mi-req-btn">⚡ Request Battery</button>
+      <button class="mb mb-primary" onclick="closeModal('m-info')">✕ Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════
+//  NH48 ROAD WAYPOINTS — real GPS coords
+// ═══════════════════════════════════════════════════
+const RAW_ROAD = [
+  [19.0760, 72.8777], // Mumbai Bandra WEH start
+  [19.0400, 72.9200], // Kurla approach
+  [19.0100, 72.9700], // Vashi connector
+  [18.9895, 73.0780], // Panvel (NH48 entry)
+  [18.9700, 73.1000], // Shedung
+  [18.9400, 73.1150], // Khalapur approach
+  [18.9120, 73.1330], // Khopoli toll
+  [18.8900, 73.1500], // Ghat start
+  [18.8700, 73.1720], // Khandala ghat
+  [18.8500, 73.1900], // Monkey hill
+  [18.8300, 73.2100], // Khandala top
+  [18.8100, 73.2650], // Lonavala outskirts
+  [18.7980, 73.3200], // Lonavala
+  [18.7850, 73.3800], // Kamshet
+  [18.7700, 73.4400], // Kanhe
+  [18.7600, 73.5100], // Talegaon toll
+  [18.7450, 73.5800], // Dehu Road
+  [18.7200, 73.6600], // Wakad
+  [18.7000, 73.7200], // Baner approach
+  [18.6700, 73.7700], // Pimpri-Chinchwad
+  [18.6400, 73.8000], // Chinchwad
+  [18.6200, 73.8150], // Akurdi
+  [18.5900, 73.8350], // Pimpri bridge
+  [18.5600, 73.8500], // Aundh
+  [18.5204, 73.8567], // Pune (Shivajinagar)
+];
+
+// Catmull-Rom spline interpolation
+function catmullRom(pts, N=500){
+  const r=[], n=pts.length;
+  for(let i=0;i<N;i++){
+    const t=i/(N-1)*(n-1);
+    const k=Math.floor(t), f=t-k;
+    if(k>=n-1){r.push([...pts[n-1]]);continue}
+    const p0=pts[Math.max(0,k-1)], p1=pts[k], p2=pts[Math.min(n-1,k+1)], p3=pts[Math.min(n-1,k+2)];
+    const lat=0.5*((2*p1[0])+(-p0[0]+p2[0])*f+(2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*f*f+(-p0[0]+3*p1[0]-3*p2[0]+p3[0])*f*f*f);
+    const lon=0.5*((2*p1[1])+(-p0[1]+p2[1])*f+(2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*f*f+(-p0[1]+3*p1[1]-3*p2[1]+p3[1])*f*f*f);
+    r.push([lat,lon]);
+  }
+  return r;
+}
+const ROAD = catmullRom(RAW_ROAD, 500);
+const NPTS = ROAD.length;
+
+// Haversine distance in km
+function haversine(a,b){
+  const R=6371, dLat=(b[0]-a[0])*Math.PI/180, dLon=(b[1]-a[1])*Math.PI/180;
+  const x=Math.sin(dLat/2)**2+Math.cos(a[0]*Math.PI/180)*Math.cos(b[0]*Math.PI/180)*Math.sin(dLon/2)**2;
+  return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
+}
+
+// Battery → color
+function batClr(p){
+  if(p>=60){const t=(p-60)/40;return`hsl(${142+t*5},${75+t*5}%,${42+t*8}%)`}
+  if(p>=25){const t=(p-25)/35;return`hsl(${50+t*85},85%,${48+t*4}%)`}
+  const t=p/25;return`hsl(${t*25},92%,50%)`;
+}
+
+// ═══════════════════════════════════════════════════
+//  MAP INIT
+// ═══════════════════════════════════════════════════
+const map = L.map('map',{zoomControl:true,attributionControl:false}).setView([18.77,73.36],10);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,minZoom:7}).addTo(map);
+
+// Road layers
+L.polyline(ROAD,{color:'#0d1e30',weight:11,opacity:1}).addTo(map);
+L.polyline(ROAD,{color:'#1e4070',weight:6, opacity:.9}).addTo(map);
+L.polyline(ROAD,{color:'#2a5c9a',weight:2, opacity:.5,dashArray:'10 6'}).addTo(map);
+
+// City endpoint markers
+function cityDot(ll,name,c){
+  const ic=L.divIcon({html:`<div style="background:${c};width:14px;height:14px;border-radius:50%;border:3px solid rgba(255,255,255,.8);box-shadow:0 0 14px ${c}"></div>`,className:'',iconSize:[14,14],iconAnchor:[7,7]});
+  L.marker(ll,{icon:ic}).addTo(map).bindTooltip(name,{permanent:true,direction:'right',offset:[10,0]});
+}
+cityDot([19.076,72.8777],'MUMBAI','#ff7722');
+cityDot([18.5204,73.8567],'PUNE','#22aaff');
+
+// Toll markers
+[[18.9120,73.1330,'Khopoli Toll'],[18.7980,73.3200,'Lonavala Toll'],[18.7450,73.5800,'Dehu Toll']].forEach(([la,lo,name])=>{
+  const ic=L.divIcon({html:`<div title="${name}" style="width:9px;height:9px;background:#cca600;transform:rotate(45deg);border:1px solid #886600;box-shadow:0 0 7px #cca600"></div>`,className:'',iconSize:[9,9],iconAnchor:[4,4]});
+  L.marker([la,lo],{icon:ic}).addTo(map).bindTooltip(name,{direction:'right',offset:[8,0]});
+});
+
+// ═══════════════════════════════════════════════════
+//  EV DEFINITIONS
+// ═══════════════════════════════════════════════════
+const EV_DEF = [
+  {id:0,name:'EV-Alpha',cls:'alpha',color:'#22e87a',startIdx:30, bat:80, speed:1.4, drain:0.06, dir:1},
+  {id:1,name:'EV-Beta', cls:'beta', color:'#22a8ff',startIdx:160,bat:49, speed:1.2, drain:0.055,dir:1},
+  {id:2,name:'EV-Gamma',cls:'gamma',color:'#ff8c1a',startIdx:300,bat:18, speed:1.0, drain:0.045,dir:1},
+];
+
+// EV state objects
+const EVS = EV_DEF.map(d=>({
+  ...d, idx:d.startIdx, battery:d.bat,
+  trail:[], marker:null, trailLine:null,
+  stopped:false, targetIdx:null,
+}));
+
+// Build EV marker HTML
+function evIcon(ev){
+  const c=batClr(ev.battery);
+  const stopCls=ev.stopped?'evm-stopped':'';
+  return L.divIcon({
+    html:`<div class="evm" style="width:48px;height:48px;position:relative">
+      <div class="evm-ring" style="color:${c};border-color:${c};width:20px;height:20px;position:absolute;top:14px;left:14px"></div>
+      <div class="evm-dot ${stopCls}" style="background:${c};box-shadow:0 0 14px ${c};color:${c}; top:14px;left:14px;position:absolute;border:2.5px solid rgba(255,255,255,.85);width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:900 7px monospace;color:white">
+        ${ev.name[3]}
+      </div>
+    </div>`,
+    className:'',iconSize:[48,48],iconAnchor:[24,24]
+  });
+}
+
+// Add markers and trails
+EVS.forEach((ev,i)=>{
+  const pos=ROAD[Math.round(ev.idx)];
+  ev.marker=L.marker(pos,{icon:evIcon(ev),zIndexOffset:1000+i}).addTo(map);
+  ev.marker.on('click',()=>openEVInfo(i));
+  ev.trailLine=L.polyline([],{color:ev.color,weight:2,opacity:.4,dashArray:'5 4'}).addTo(map);
+  ev.trail.push(pos);
+});
+
+// Range circle layer
+let rangeCircle=null, rangeLabel=null;
+function showRange(latLng, km){
+  hideRange();
+  rangeCircle=L.circle(latLng,{
+    radius:km*1000,color:'#00e5ff',fillColor:'#00e5ff',fillOpacity:.04,
+    weight:1.5,dashArray:'8 6',opacity:.6
+  }).addTo(map);
+  rangeLabel=L.marker(L.latLng(latLng[0]+km*0.009, latLng[1]),{
+    icon:L.divIcon({html:`<div class="range-circle-label">📡 ${km.toFixed(1)} km</div>`,className:'',iconSize:[80,20],iconAnchor:[-5,10]})
+  }).addTo(map);
+}
+function hideRange(){ if(rangeCircle){map.removeLayer(rangeCircle);rangeCircle=null} if(rangeLabel){map.removeLayer(rangeLabel);rangeLabel=null} }
+
+// ═══════════════════════════════════════════════════
+//  STATE MACHINE
+// ═══════════════════════════════════════════════════
+const S = {IDLE:0,AUTH_PENDING:1,SCANNING:2,DONOR_PENDING:3,RENDEZVOUS:4,SHARING:5};
+let sim = {
+  state: S.IDLE,
+  tick: 0,
+  speedMult: 1.0,
+  shareAllowed: true,
+  commRange: 6.0,     // km
+  reqEV: -1,          // who is requesting
+  donorEV: -1,        // who will donate
+  rnvIdx: -1,         // rendezvous road index
+  sharingTick: 0,
+  sharingDur: 90,     // ticks
+  shareRate: 0.20,    // % per tick
+  totalXfr: 0,
+  totalEne: 0,
+  denied: 0,
+  outOfRange: 0,
+  startTime: Date.now(),
+  lastAutoReqBat: Infinity, // prevent spam
+  manualReq: false,
+};
+
+// ═══════════════════════════════════════════════════
+//  CONTROL PANEL — BUILD EV CARDS
+// ═══════════════════════════════════════════════════
+const cardsEl=document.getElementById('ev-cards');
+EVS.forEach((ev,i)=>{
+  const c=document.createElement('div');
+  c.className=`evc ${ev.cls}`;c.id=`evc-${i}`;
+  c.innerHTML=`
+    <div class="evc-h">
+      <div class="evc-name">${ev.name}</div>
+      <div class="evc-pct" id="ep-${i}" style="color:${batClr(ev.battery)}">${Math.round(ev.battery)}%</div>
+    </div>
+    <div class="evc-tag" id="et-${i}">● Driving on NH48</div>
+    <div class="bat-track"><div class="bat-fill" id="eb-${i}" style="width:${ev.battery}%;background:${batClr(ev.battery)}"></div></div>
+    <div class="evc-meta">
+      <span>POS <span id="ei-${i}">${Math.round(ev.idx)}</span>/500</span>
+      <span id="espd-${i}">⚡ ${ev.speed.toFixed(2)} u/t</span>
+    </div>`;
+  c.onclick=()=>openEVInfo(i);
+  cardsEl.appendChild(c);
+});
+
+// ═══════════════════════════════════════════════════
+//  TOAST
+// ═══════════════════════════════════════════════════
+let _toastTmr=null;
+function showToast(msg,c='#00e5ff'){
+  const el=document.getElementById('toast');
+  el.textContent=msg;el.style.color=c;el.style.borderColor=c;
+  el.style.boxShadow=`0 0 22px ${c}35`;
+  el.classList.add('show');
+  if(_toastTmr)clearTimeout(_toastTmr);
+  _toastTmr=setTimeout(()=>el.classList.remove('show'),3800);
+}
+
+// ═══════════════════════════════════════════════════
+//  MODAL SYSTEM
+// ═══════════════════════════════════════════════════
+function openModal(id){document.getElementById(id).classList.add('open')}
+function closeModal(id,action){
+  document.getElementById(id).classList.remove('open');
+  if(id==='m-auth'&&action==='deny'){
+    if(sim.state===S.AUTH_PENDING){
+      sim.state=S.IDLE;sim.reqEV=-1;sim.manualReq=false;
+      hideRange();
+      setStatus('📡','Transfer request cancelled by operator.','var(--c2)');
+      sim.denied++;
+    }
+  }
+}
+function togglePw(inputId,btnId){
+  const inp=document.getElementById(inputId);
+  inp.type=inp.type==='password'?'text':'password';
+}
+
+// ── AUTH MODAL ──
+let _authTries=0;
+function openAuthModal(evIdx){
+  const ev=EVS[evIdx];
+  document.getElementById('ma-req-ev').textContent=ev.name;
+  document.getElementById('ma-req-bat').textContent=`${Math.round(ev.battery)}%`;
+  document.getElementById('ma-range').textContent=`${sim.commRange.toFixed(1)} km`;
+  document.getElementById('ma-pw').value='';
+  document.getElementById('ma-pw').className='pw-input';
+  document.getElementById('ma-err').className='pw-err';
+  _authTries=0;
+  openModal('m-auth');
+}
+function authSubmit(){
+  const pw=document.getElementById('ma-pw').value.trim().toUpperCase();
+  if(pw==='EVSHARE'){
+    document.getElementById('ma-pw').className='pw-input ok';
+    setTimeout(()=>{
+      closeModal('m-auth');
+      proceedAfterAuth();
+    },300);
+  } else {
+    _authTries++;
+    document.getElementById('ma-pw').className='pw-input error';
+    document.getElementById('ma-err').className='pw-err show';
+    document.getElementById('ma-err').textContent=`⚠ Access denied (${_authTries} attempt${_authTries>1?'s':''}). Correct pwd: EVSHARE`;
+    document.getElementById('ma-pw').value='';
+    sim.denied++;
+    document.getElementById('s-den').textContent=sim.denied;
+    if(_authTries>=3){
+      document.getElementById('ma-err').textContent='🔒 Too many attempts. Try again later.';
+      setTimeout(()=>closeModal('m-auth','deny'),1800);
+    }
+  }
+}
+// Enter key for auth
+document.getElementById('ma-pw').addEventListener('keydown',e=>{if(e.key==='Enter')authSubmit()});
+
+function proceedAfterAuth(){
+  sim.state=S.SCANNING;
+  setStatus('🔍','Authorized. Scanning for eligible donor vehicles...','var(--c4)');
+  showToast('🔓 Authorized — scanning for donors in range...','#ffd600');
+  const ri=EVS[sim.reqEV];
+  const riPos=ROAD[Math.max(0,Math.min(Math.round(ri.idx),NPTS-1))];
+  showRange(riPos,sim.commRange);
+  setTimeout(()=>findDonor(),1200);
+}
+
+function findDonor(){
+  if(sim.state!==S.SCANNING)return;
+  const reqIdx=sim.reqEV;
+  if(reqIdx<0){sim.state=S.IDLE;return}
+  const rPos=ROAD[Math.max(0,Math.min(Math.round(EVS[reqIdx].idx),NPTS-1))];
+  let best=-1,bestDist=Infinity;
+  EVS.forEach((ev,j)=>{
+    if(j===reqIdx||ev.battery<=28)return;
+    const jPos=ROAD[Math.max(0,Math.min(Math.round(ev.idx),NPTS-1))];
+    const d=haversine(rPos,jPos);
+    if(d<sim.commRange&&d<bestDist){bestDist=d;best=j}
+  });
+  if(best<0){
+    // None in range or none with enough battery
+    sim.state=S.IDLE;sim.outOfRange++;
+    document.getElementById('s-oor').textContent=sim.outOfRange;
+    hideRange();
+    openAlertModal('📡 Out of Range',
+      'NO DONOR FOUND',
+      `No EV with sufficient battery found within ${sim.commRange.toFixed(1)} km comm range.\n\nTry increasing the range or wait for EVs to get closer.`
+    );
+    setStatus('⚠','No donor in range. Increase comm range or wait.','var(--c5)');
+    sim.reqEV=-1;sim.manualReq=false;
+    return;
+  }
+  sim.donorEV=best;
+  // Open donor confirm modal
+  const donor=EVS[best], recv=EVS[reqIdx];
+  const dPos=ROAD[Math.max(0,Math.min(Math.round(donor.idx),NPTS-1))];
+  const dist=haversine(dPos,ROAD[Math.max(0,Math.min(Math.round(recv.idx),NPTS-1))]);
+  const rnvIdx=Math.round((donor.idx+recv.idx)/2);
+  sim.rnvIdx=Math.max(0,Math.min(rnvIdx,NPTS-1));
+  const rnvPt=ROAD[sim.rnvIdx];
+  document.getElementById('md-donor').textContent=donor.name;
+  document.getElementById('md-d-bat').textContent=`${Math.round(donor.battery)}%`;
+  document.getElementById('md-receiver').textContent=recv.name;
+  document.getElementById('md-r-bat').textContent=`${Math.round(recv.battery)}%`;
+  document.getElementById('md-dist').textContent=`${dist.toFixed(2)} km`;
+  document.getElementById('md-rnv').textContent=`${rnvPt[0].toFixed(4)}, ${rnvPt[1].toFixed(4)}`;
+  sim.state=S.DONOR_PENDING;
+  openModal('m-donor');
+}
+
+function donorAccept(){
+  closeModal('m-donor');
+  sim.state=S.RENDEZVOUS;
+  setStatus('🚗','Both EVs moving to rendezvous point...','var(--c4)');
+  showToast('✅ Transfer accepted — vehicles converging!','#22e87a');
+  document.getElementById('rnv-box').classList.add('active');
+  document.getElementById('rnv-pt').textContent=`idx ${sim.rnvIdx}`;
+}
+function donorDecline(){
+  closeModal('m-donor');
+  sim.state=S.IDLE;sim.denied++;sim.reqEV=-1;sim.donorEV=-1;sim.manualReq=false;
+  hideRange();
+  document.getElementById('s-den').textContent=sim.denied;
+  setStatus('✕','Transfer declined by donor operator.','var(--c5)');
+  showToast('✕ Transfer request declined','#ff3355');
+}
+
+// ── ALERT MODAL ──
+function openAlertModal(icon,title,msg){
+  document.getElementById('mal-icon').textContent=icon;
+  document.getElementById('mal-title').textContent=title;
+  document.getElementById('mal-msg').textContent=msg;
+  openModal('m-alert');
+}
+
+// ── EV INFO MODAL ──
+function openEVInfo(i){
+  const ev=EVS[i];
+  const idx=Math.max(0,Math.min(Math.round(ev.idx),NPTS-1));
+  const pos=ROAD[idx];
+  const statusNames=['IDLE','AWAITING AUTH','SCANNING','DONOR PENDING','RENDEZVOUS','SHARING'];
+  document.getElementById('mi-icon').textContent=['🟢','🔵','🟠'][i];
+  document.getElementById('mi-title').textContent=ev.name;
+  document.getElementById('mi-id').textContent=ev.name+' · NH48 Fleet';
+  document.getElementById('mi-bat').textContent=`${Math.round(ev.battery)}%`;
+  document.getElementById('mi-stat').textContent=ev.stopped?'⏸ STATIONARY':'▶ DRIVING';
+  document.getElementById('mi-spd').textContent=`${(ev.speed*sim.speedMult*50).toFixed(1)} km/h (sim)`;
+  document.getElementById('mi-dir').textContent=ev.dir===1?'→ Mumbai→Pune':'← Pune→Mumbai';
+  document.getElementById('mi-coord').textContent=`${pos[0].toFixed(4)}, ${pos[1].toFixed(4)}`;
+  document.getElementById('mi-pos').textContent=`${idx}/500 (${(idx/5).toFixed(1)}% route)`;
+  const reqBtn=document.getElementById('mi-req-btn');
+  if(ev.battery>30){reqBtn.textContent='🔋 Battery OK';reqBtn.disabled=true}
+  else{reqBtn.textContent='⚡ Request Battery';reqBtn.disabled=false;reqBtn.onclick=()=>{closeModal('m-info');triggerRequest(i,true)}}
+  openModal('m-info');
+}
+
+// ═══════════════════════════════════════════════════
+//  STATUS BOX
+// ═══════════════════════════════════════════════════
+function setStatus(icon,msg,color){
+  document.getElementById('status-box').querySelector('.si').textContent=icon;
+  document.getElementById('status-txt').textContent=msg;
+  document.getElementById('status-box').style.color=color;
+}
+
+// ═══════════════════════════════════════════════════
+//  TRIGGER REQUEST
+// ═══════════════════════════════════════════════════
+function triggerRequest(evIdx, manual=false){
+  if(sim.state!==S.IDLE){showToast('ℹ Operation already in progress.','#ffd600');return}
+  if(!sim.shareAllowed){showToast('⛔ Sharing disabled by operator.','#ff3355');return}
+  sim.reqEV=evIdx;
+  sim.manualReq=manual;
+  sim.state=S.AUTH_PENDING;
+  openAuthModal(evIdx);
+}
+
+// ═══════════════════════════════════════════════════
+//  TRANSFER BEAM
+// ═══════════════════════════════════════════════════
+function updateBeam(){
+  const bl=document.getElementById('beam-line');
+  const bl2=document.getElementById('beam-line2');
+  if(sim.state!==S.SHARING){bl.style.display='none';bl2.style.display='none';return}
+  const d=EVS[sim.donorEV], r=EVS[sim.reqEV];
+  const di=Math.max(0,Math.min(Math.round(d.idx),NPTS-1));
+  const ri=Math.max(0,Math.min(Math.round(r.idx),NPTS-1));
+  const dp=map.latLngToContainerPoint(L.latLng(ROAD[di][0],ROAD[di][1]));
+  const rp=map.latLngToContainerPoint(L.latLng(ROAD[ri][0],ROAD[ri][1]));
+  [bl,bl2].forEach(l=>{
+    l.setAttribute('x1',dp.x);l.setAttribute('y1',dp.y);
+    l.setAttribute('x2',rp.x);l.setAttribute('y2',rp.y);
+    l.style.display='block';
+  });
+  const flash=Math.floor(sim.tick/5)%2;
+  const sc=flash?'#ff8800':'#ffd600';
+  bl.setAttribute('stroke',sc);
+  document.querySelector('#arr-y polygon').setAttribute('fill',sc);
+}
+
+// ═══════════════════════════════════════════════════
+//  MAIN SIMULATION TICK
+// ═══════════════════════════════════════════════════
+function tick(){
+  sim.tick++;
+  const T=sim.tick, sp=sim.speedMult;
+
+  // ─ MOVE EVs ─
+  EVS.forEach((ev,i)=>{
+    if(ev.stopped)return;
+    // During rendezvous, move toward target
+    if(sim.state===S.RENDEZVOUS&&(i===sim.reqEV||i===sim.donorEV)){
+      const tgt=i===sim.reqEV?sim.rnvIdx:Math.max(0,sim.rnvIdx-3);
+      const diff=tgt-ev.idx;
+      if(Math.abs(diff)<2){ev.idx=tgt;ev.stopped=true}
+      else ev.idx+=Math.sign(diff)*ev.speed*sp*1.5;
+    } else {
+      ev.idx+=ev.speed*ev.dir*sp;
+      if(ev.idx>=NPTS-1){ev.idx=NPTS-1;ev.dir=-1}
+      if(ev.idx<=0){ev.idx=0;ev.dir=1}
+    }
+    // Battery drain (only when moving)
+    ev.battery=Math.max(0, ev.battery-ev.drain*sp);
+  });
+
+  // ─ RENDEZVOUS CHECK ─
+  if(sim.state===S.RENDEZVOUS){
+    const d=EVS[sim.donorEV], r=EVS[sim.reqEV];
+    const deta=Math.abs(d.idx-Math.max(0,sim.rnvIdx-3));
+    const reta=Math.abs(r.idx-sim.rnvIdx);
+    document.getElementById('rnv-deta').textContent=`${(deta/d.speed).toFixed(0)} ticks`;
+    document.getElementById('rnv-reta').textContent=`${(reta/r.speed).toFixed(0)} ticks`;
+    if(d.stopped&&r.stopped){
+      sim.state=S.SHARING;
+      sim.sharingTick=0;
+      hideRange();
+      document.getElementById('rnv-box').classList.remove('active');
+      document.getElementById('xfer-progress').classList.add('active');
+      setStatus('⚡','TRANSFER IN PROGRESS','var(--c1)');
+      showToast(`⚡ Transfer started: ${EVS[sim.donorEV].name} → ${EVS[sim.reqEV].name}`,'#00e5ff');
+      updateHdrBadge('⚡ SHARING ACTIVE','var(--c4)','rgba(255,214,0,.08)','rgba(255,214,0,.3)');
+    }
+  }
+
+  // ─ SHARING LOGIC ─
+  if(sim.state===S.SHARING){
+    sim.sharingTick++;
+    const done=sim.sharingTick>=sim.sharingDur||EVS[sim.donorEV].battery<=20||EVS[sim.reqEV].battery>=95;
+    if(!done){
+      EVS[sim.reqEV].battery=Math.min(100,EVS[sim.reqEV].battery+sim.shareRate);
+      EVS[sim.donorEV].battery=Math.max(0,EVS[sim.donorEV].battery-sim.shareRate*0.7);
+      sim.totalEne+=sim.shareRate;
+      // Progress bar
+      const prog=sim.sharingTick/sim.sharingDur*100;
+      document.getElementById('xp-fill').style.width=`${prog}%`;
+      document.getElementById('xp-amt').textContent=`${sim.totalEne.toFixed(1)}%`;
+      const eta=Math.round((sim.sharingDur-sim.sharingTick)/12);
+      document.getElementById('xp-eta').textContent=`~${eta}s`;
+    } else {
+      // Complete
+      sim.totalXfr++;
+      sim.state=S.IDLE;sim.reqEV=-1;sim.donorEV=-1;sim.manualReq=false;
+      EVS.forEach(ev=>ev.stopped=false);
+      document.getElementById('xfer-progress').classList.remove('active');
+      document.getElementById('xp-fill').style.width='0%';
+      document.getElementById('beam-line').style.display='none';
+      document.getElementById('beam-line2').style.display='none';
+      hideRange();
+      setStatus('✅','Transfer complete — fleet resuming normal operation.','var(--c2)');
+      showToast('✅ Battery transfer complete! Fleet resuming.','#00ff9d');
+      updateHdrBadge('● SYSTEM ONLINE','var(--c2)','rgba(0,255,157,.06)','rgba(0,255,157,.3)');
+    }
+  }
+
+  // ─ AUTO-REQUEST TRIGGER ─
+  if(sim.state===S.IDLE&&sim.shareAllowed){
+    let minBat=Infinity, minIdx=-1;
+    EVS.forEach((ev,i)=>{if(ev.battery<minBat){minBat=ev.battery;minIdx=i}});
+    if(minBat<22&&minBat<sim.lastAutoReqBat-0.5){
+      sim.lastAutoReqBat=minBat;
+      setStatus('⚠',`${EVS[minIdx].name} battery critical (${Math.round(minBat)}%) — authorization required`,'var(--c4)');
+      if(T%150===0){showToast(`⚠ ${EVS[minIdx].name} battery critical! Request transfer.`,'#ffd600')}
+      document.getElementById('btn-req').style.boxShadow='0 0 20px rgba(255,214,0,.4)';
+      document.getElementById('btn-req').style.borderColor='rgba(255,214,0,.6)';
+    } else if(minBat>=25){
+      sim.lastAutoReqBat=Infinity;
+      document.getElementById('btn-req').style.boxShadow='';
+      document.getElementById('btn-req').style.borderColor='';
+    }
+    // Emergency trigger at very low
+    if(minBat<10&&T%200===0&&minIdx>=0){
+      showToast(`🚨 CRITICAL: ${EVS[minIdx].name} at ${Math.round(minBat)}%!`,'#ff3355');
+    }
+  }
+
+  // ─ UPDATE MARKERS ─
+  EVS.forEach(ev=>{
+    const i=Math.max(0,Math.min(Math.round(ev.idx),NPTS-1));
+    const pos=ROAD[i];
+    ev.marker.setLatLng(pos);
+    ev.marker.setIcon(evIcon(ev));
+    ev.trail.push(pos);
+    if(ev.trail.length>100)ev.trail.shift();
+    ev.trailLine.setLatLngs(ev.trail);
+  });
+
+  // Update range circle position if scanning
+  if(sim.state===S.SCANNING&&sim.reqEV>=0&&rangeCircle){
+    const ri=Math.max(0,Math.min(Math.round(EVS[sim.reqEV].idx),NPTS-1));
+    rangeCircle.setLatLng(ROAD[ri]);
+  }
+
+  // ─ UPDATE CONTROL PANEL ─
+  EVS.forEach((ev,i)=>{
+    const bat=Math.max(0,Math.min(100,ev.battery));
+    const c=batClr(bat);
+    document.getElementById(`ep-${i}`).textContent=`${Math.round(bat)}%`;
+    document.getElementById(`ep-${i}`).style.color=c;
+    document.getElementById(`eb-${i}`).style.width=`${bat}%`;
+    document.getElementById(`eb-${i}`).style.background=c;
+    document.getElementById(`ei-${i}`).textContent=Math.round(ev.idx);
+    const card=document.getElementById(`evc-${i}`);
+    const tag=document.getElementById(`et-${i}`);
+    const bar=document.getElementById(`eb-${i}`);
+    card.classList.remove('donor','receiver','stopped');
+    bar.classList.remove('pulse');
+    if(sim.state===S.SHARING&&i===sim.donorEV){
+      card.classList.add('donor');bar.classList.add('pulse');
+      tag.textContent='◀ DONATING ENERGY';tag.className='evc-tag td';
+    } else if(sim.state===S.SHARING&&i===sim.reqEV){
+      card.classList.add('receiver');bar.classList.add('pulse');
+      tag.textContent='▶ RECEIVING ENERGY';tag.className='evc-tag tr';
+    } else if(sim.state===S.RENDEZVOUS&&(i===sim.reqEV||i===sim.donorEV)){
+      card.classList.add('stopped');
+      tag.textContent=ev.stopped?'⏸ STOPPED AT RNV':'→ MOVING TO RNV';
+      tag.className='evc-tag tw';
+    } else if(ev.stopped){
+      card.classList.add('stopped');tag.textContent='⏸ STATIONARY';tag.className='evc-tag tw';
+    } else if(bat<10){
+      tag.textContent='🚨 CRITICAL';tag.className='evc-tag tc';
+    } else if(bat<25){
+      tag.textContent='⚠ LOW BATTERY';tag.className='evc-tag tc';
+    } else {
+      tag.textContent=`● Driving NH48 ${ev.dir===1?'↓':'↑'}`;tag.className='evc-tag';
+    }
+  });
+
+  // ─ DISTANCES ─
+  const idxs=EVS.map(ev=>Math.max(0,Math.min(Math.round(ev.idx),NPTS-1)));
+  [[0,1,'d-ab'],[1,2,'d-bg'],[0,2,'d-ag']].forEach(([a,b,id])=>{
+    const d=haversine(ROAD[idxs[a]],ROAD[idxs[b]]);
+    const el=document.getElementById(id);
+    el.textContent=`${d.toFixed(2)} km`;
+    if(d<=sim.commRange*0.6)el.className='dr-val dr-ok';
+    else if(d<=sim.commRange)el.className='dr-val dr-edge';
+    else el.className='dr-val dr-far';
+  });
+
+  // ─ STATS ─
+  const ela=Math.floor((Date.now()-sim.startTime)/1000);
+  document.getElementById('s-ela').textContent=`${String(Math.floor(ela/60)).padStart(2,'0')}:${String(ela%60).padStart(2,'0')}`;
+  document.getElementById('s-xfr').textContent=sim.totalXfr;
+  document.getElementById('s-ene').textContent=`${sim.totalEne.toFixed(1)}%`;
+  const avg=EVS.reduce((a,ev)=>a+ev.battery,0)/EVS.length;
+  const avgEl=document.getElementById('s-avg');
+  avgEl.textContent=`${Math.round(avg)}%`;
+  avgEl.className=`sc-v ${avg>=60?'g':avg>=25?'y':'r'}`;
+
+  // Transfer beam
+  updateBeam();
+}
+
+// ═══════════════════════════════════════════════════
+//  HEADER BADGE
+// ═══════════════════════════════════════════════════
+function updateHdrBadge(text,color,bg,border){
+  const b=document.getElementById('hdr-badge');
+  b.textContent=text;b.style.color=color;b.style.background=bg;b.style.borderColor=border;
+}
+
+// ═══════════════════════════════════════════════════
+//  EVENT HANDLERS
+// ═══════════════════════════════════════════════════
+document.getElementById('btn-req').addEventListener('click',()=>{
+  if(sim.state!==S.IDLE){showToast('ℹ Operation already in progress.','#ffd600');return}
+  if(!sim.shareAllowed){showToast('⛔ Sharing disabled.','#ff3355');return}
+  let minBat=Infinity,minIdx=-1;
+  EVS.forEach((ev,i)=>{if(ev.battery<minBat){minBat=ev.battery;minIdx=i}});
+  if(minIdx>=0)triggerRequest(minIdx,true);
+});
+
+document.getElementById('tog-share').addEventListener('change',e=>{
+  sim.shareAllowed=e.target.checked;
+  if(!sim.shareAllowed){
+    if(sim.state!==S.IDLE){
+      // Cancel ongoing operation
+      sim.state=S.IDLE;sim.reqEV=-1;sim.donorEV=-1;sim.manualReq=false;
+      EVS.forEach(ev=>ev.stopped=false);
+      hideRange();
+      document.getElementById('rnv-box').classList.remove('active');
+      document.getElementById('xfer-progress').classList.remove('active');
+    }
+    setStatus('🔒','Sharing disabled by operator. Monitoring only.','var(--txt1)');
+    updateHdrBadge('⛔ SHARING DISABLED','var(--c5)','rgba(255,51,85,.06)','rgba(255,51,85,.3)');
+  } else {
+    setStatus('📡','Sharing enabled. Fleet monitoring active.','var(--c2)');
+    updateHdrBadge('● SYSTEM ONLINE','var(--c2)','rgba(0,255,157,.06)','rgba(0,255,157,.3)');
+  }
+});
+
+document.getElementById('spd-sl').addEventListener('input',e=>{
+  sim.speedMult=parseFloat(e.target.value);
+  document.getElementById('spd-val').textContent=`${sim.speedMult.toFixed(1)}×`;
+});
+
+document.getElementById('range-slider').addEventListener('input',e=>{
+  sim.commRange=parseFloat(e.target.value);
+  document.getElementById('range-sl-val').textContent=`${sim.commRange.toFixed(1)} km`;
+  document.getElementById('range-km').textContent=`${sim.commRange.toFixed(1)} km`;
+  document.getElementById('range-label').textContent=`${sim.commRange.toFixed(1)} km`;
+  if(rangeCircle)rangeCircle.setRadius(sim.commRange*1000);
+});
+
+// Keyboard shortcut: Enter to submit auth
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    ['m-auth','m-donor','m-alert','m-info'].forEach(id=>{
+      if(document.getElementById(id).classList.contains('open'))closeModal(id,'deny');
+    });
+  }
+});
+
+// Redraw beam on map pan/zoom
+map.on('move zoom',updateBeam);
+
+// Clock
+function updateClock(){
+  const n=new Date();
+  document.getElementById('hdr-clock').textContent=
+    `${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}:${String(n.getSeconds()).padStart(2,'0')}`;
+}
+setInterval(updateClock,1000);updateClock();
+
+// ═══════════════════════════════════════════════════
+//  START
+// ═══════════════════════════════════════════════════
+showToast('🚗 NH48 Fleet Online — 3 EVs Monitoring','#00ff9d');
+setInterval(tick,80); // ~12.5 fps
+</script>
+</body>
+</html>
